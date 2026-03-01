@@ -19,13 +19,23 @@ var R0 = cache(function(question, context) {
   });
 });
 
+// The 'nothing' action (= "walk away") always yields params.failure.
+// Without this guard, _.includes('nothing', 'nothing') incorrectly
+// treats 'nothing' as available in the empty world (whose string
+// representation is also 'nothing'), causing decisionProblem to
+// return an item utility instead of params.failure.
+var safeUtility = function(decisionProblem, params, world, action) {
+  return (action === 'nothing') ? (params.failure || 0)
+                                : decisionProblem(world, action);
+};
+
 // soft-max choice for EU given beliefs and utils in DP
 // yields the 'action policy' of the decision maker
 var getActionPolicy = function(beliefs, context, params) {
   var decisionProblem = context.decisionProblem;
   return Infer({method: 'enumerate'}, function() {
     var action = uniformDraw(context.actions);
-    var EU = expectation(beliefs, function(world) {decisionProblem(world,action)})
+    var EU = expectation(beliefs, function(world) {safeUtility(decisionProblem, params, world, action)})
     factor(params.policyAlpha * EU);
     return action;
   });
@@ -42,7 +52,7 @@ var DPValue = cache(function(beliefs, context, params) {
   var actionPolicy    = getActionPolicy(beliefs, context, params);
   var actionUtility   = expectation(actionPolicy, function(action) {
     return expectation(beliefs, function(world) {
-      return decisionProblem(world, action);
+      return safeUtility(decisionProblem, params, world, action);
     });
   });
   return actionUtility
@@ -170,7 +180,7 @@ var R1Averager = cache(function(context, R1PriorContext, question, params) {
       var actionPolicy = getActionPolicy(otherBeliefs, newContext, params);
       var actionUtility = expectation(actionPolicy, function(action) {
         return expectation(otherBeliefs, function(world) {
-          return decisionProblem(world, action);
+          return safeUtility(decisionProblem, params, world, action);
         });
       });
       return ((1-params.relevanceBetaR1) * -KL(ownBeliefs, otherBeliefs) +
